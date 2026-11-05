@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 
@@ -33,9 +33,8 @@ pub struct FlatTrieNode {
 
 #[derive(Debug, Default)]
 pub struct TrieBuilderNode {
-    label: String,
     flags: u16,
-    children: Vec<TrieBuilderNode>,
+    children: BTreeMap<String, TrieBuilderNode>,
 }
 
 impl TrieBuilderNode {
@@ -45,23 +44,19 @@ impl TrieBuilderNode {
             return;
         };
 
-        if let Some(child) = self.children.iter_mut().find(|c| c.label == label) {
+        if let Some(child) = self.children.get_mut(label) {
             child.insert(labels, flag);
         } else {
-            let mut child = TrieBuilderNode {
-                label: label.to_owned(),
-                flags: 0,
-                children: Vec::new(),
-            };
+            let mut child = TrieBuilderNode::default();
             child.insert(labels, flag);
-            self.children.push(child);
+            self.children.insert(label.to_owned(), child);
         }
     }
 }
 
 impl ReversedDomainTrie {
     pub fn build(
-        mut root: TrieBuilderNode,
+        root: TrieBuilderNode,
         full_count: usize,
         suffix_count: usize,
         pattern_bytes: usize,
@@ -79,8 +74,6 @@ impl ReversedDomainTrie {
         let mut arena = String::new();
         let mut flat_nodes = Vec::new();
 
-        root.children.sort_unstable_by(|a, b| a.label.cmp(&b.label));
-
         // Node 0: Root node
         flat_nodes.push(FlatTrieNode {
             label_offset: 0,
@@ -95,19 +88,15 @@ impl ReversedDomainTrie {
             queue.push_back((0usize, root.children));
         }
 
-        while let Some((parent_idx, mut children)) = queue.pop_front() {
+        while let Some((parent_idx, children)) = queue.pop_front() {
             let first_child_idx = flat_nodes.len() as u32;
             flat_nodes[parent_idx].first_child = first_child_idx;
 
-            for child in &mut children {
-                child.children.sort_unstable_by(|a, b| a.label.cmp(&b.label));
-            }
-
             let start = flat_nodes.len();
-            for child in &children {
+            for (label, child) in &children {
                 let label_offset = arena.len() as u32;
-                let label_len = child.label.len() as u16;
-                arena.push_str(&child.label);
+                let label_len = label.len() as u16;
+                arena.push_str(label);
 
                 flat_nodes.push(FlatTrieNode {
                     label_offset,
@@ -118,7 +107,7 @@ impl ReversedDomainTrie {
                 });
             }
 
-            for (i, child) in children.into_iter().enumerate() {
+            for (i, (_label, child)) in children.into_iter().enumerate() {
                 if !child.children.is_empty() {
                     queue.push_back((start + i, child.children));
                 }
