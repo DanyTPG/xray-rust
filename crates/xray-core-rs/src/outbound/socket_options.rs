@@ -40,6 +40,53 @@ pub(crate) fn compile_options(options: &ConfigSocketOptions) -> Option<Arc<Socke
     (compiled != SocketOptions::default()).then(|| Arc::new(compiled))
 }
 
+/// `stream`'s `sockopt.dialMode`, compiled into the transport's types.
+pub(crate) fn dial_mode(
+    stream: &StreamSettings,
+) -> Option<std::sync::Arc<xray_transport::dialmode::DialMode>> {
+    let mode = stream.socket_options.as_ref()?.dial_mode.as_ref()?;
+    use xray_config::dialmode as config;
+    use xray_transport::dialmode as transport;
+    let options = |options: &[config::DialModeOption]| {
+        options
+            .iter()
+            .map(|option| transport::DialModeOption {
+                only_ipv4: option.only_ipv4,
+                only_ipv6: option.only_ipv6,
+                steps: option.steps.clone(),
+            })
+            .collect()
+    };
+    let (oob, ttl, decoy) = match mode {
+        config::DialMode::Steps { oob, ttl } => (options(oob), options(ttl), None),
+        config::DialMode::Decoy(decoy) => (Vec::new(), Vec::new(), Some(decoy)),
+    };
+    Some(std::sync::Arc::new(transport::DialMode {
+        oob,
+        ttl,
+        decoy: decoy.map(|decoy| transport::DecoyOption {
+            method: match decoy.method {
+                config::DecoyMethod::Hello => transport::DecoyMethod::Hello,
+                config::DecoyMethod::Swap => transport::DecoyMethod::Swap,
+                config::DecoyMethod::Hex => transport::DecoyMethod::Hex,
+                config::DecoyMethod::Get => transport::DecoyMethod::Get,
+                config::DecoyMethod::Post => transport::DecoyMethod::Post,
+                config::DecoyMethod::Embed => transport::DecoyMethod::Embed,
+            },
+            drop: match decoy.drop {
+                config::DecoyDrop::Auto => transport::DecoyDrop::Auto,
+                config::DecoyDrop::Ttl(ttl) => transport::DecoyDrop::Ttl(ttl),
+                config::DecoyDrop::Md5 => transport::DecoyDrop::Md5,
+                config::DecoyDrop::IpOpt => transport::DecoyDrop::IpOpt,
+            },
+            strict: decoy.strict,
+            decoy: decoy.decoy.clone(),
+            raw: decoy.raw.clone(),
+            fresh: decoy.fresh.clone(),
+        }),
+    }))
+}
+
 /// `dialer` with `options`, or `dialer` itself when there are none.
 pub(crate) fn dialer<'a>(
     dialer: &'a TransportDialer,

@@ -296,6 +296,7 @@ impl MasqueOutbound {
                 .map_err(|error| CoreError::InvalidXhttpConfiguration(error.to_string()))?;
             Dial::H3 {
                 tls: TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name: server_name.clone(),
                     allow_insecure: tls.allow_insecure,
                     pinned_peer_cert_sha256: tls.pinned_peer_cert_sha256.clone(),

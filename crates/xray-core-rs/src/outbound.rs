@@ -377,6 +377,7 @@ pub(crate) enum DnsTcpConnector {
         verify_peer_cert_by_name: Vec<String>,
         alpn: Vec<String>,
         fingerprint: Option<String>,
+        cipher_suites: Vec<String>,
     },
     /// The same for REALITY: `server_name` is empty until the destination
     /// fills it.
@@ -848,6 +849,7 @@ impl DnsOutbound {
                 verify_peer_cert_by_name,
                 alpn,
                 fingerprint,
+                cipher_suites,
             } => Ok(ConnectorConfig::Tls(TlsClientConfig {
                 server_name: target_server_name()?,
                 allow_insecure: *allow_insecure,
@@ -855,6 +857,7 @@ impl DnsOutbound {
                 verify_peer_cert_by_name: verify_peer_cert_by_name.clone(),
                 alpn: alpn.clone(),
                 fingerprint: fingerprint.clone(),
+                cipher_suites: cipher_suites.clone(),
             })),
             DnsTcpConnector::RealityFromTarget(reality) => {
                 let mut reality = reality.clone();
@@ -5403,6 +5406,7 @@ fn dns_tcp_connector(stream: &StreamSettings) -> Result<DnsTcpConnector, CoreErr
                     verify_peer_cert_by_name: tls.verify_peer_cert_by_name.clone(),
                     alpn: tls.alpn.clone(),
                     fingerprint: tls.fingerprint.clone(),
+                    cipher_suites: tls.cipher_suites.clone(),
                 }),
             )),
             Some(_) | None => Ok(DnsTcpConnector::TlsFromTarget {
@@ -5411,6 +5415,7 @@ fn dns_tcp_connector(stream: &StreamSettings) -> Result<DnsTcpConnector, CoreErr
                 verify_peer_cert_by_name: tls.verify_peer_cert_by_name.clone(),
                 alpn: tls.alpn.clone(),
                 fingerprint: tls.fingerprint.clone(),
+                cipher_suites: tls.cipher_suites.clone(),
             }),
         },
         StreamSecurity::Reality(reality) => {
@@ -6850,6 +6855,7 @@ mod tests {
                 network: Network::Tcp,
                 transport: StreamTransport::Raw,
                 security: StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: Some("resolver.example".to_owned()),
                     fingerprint: None,
                     allow_insecure: false,
@@ -6885,6 +6891,7 @@ mod tests {
                 .tcp_connector_for(&target)
                 .expect("build explicit DNS connector"),
             ConnectorConfig::Tls(TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "resolver.example".to_owned(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: vec![[0x11; 32]],
@@ -6903,6 +6910,7 @@ mod tests {
                     network: Network::Tcp,
                     transport: StreamTransport::Raw,
                     security: StreamSecurity::Tls(TlsSettings {
+                        cipher_suites: Vec::new(),
                         server_name,
                         fingerprint: None,
                         allow_insecure: false,
@@ -6933,6 +6941,7 @@ mod tests {
                     .tcp_connector_for(&target)
                     .expect("derive DNS TLS connector"),
                 ConnectorConfig::Tls(TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name: "rewritten.example".to_owned(),
                     allow_insecure: false,
                     pinned_peer_cert_sha256: vec![[0x22; 32]],
@@ -6951,6 +6960,7 @@ mod tests {
             network: Network::Tcp,
             transport: StreamTransport::Raw,
             security: StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: Some("example.com".to_owned()),
                 fingerprint: Some("firefox".to_owned()),
                 allow_insecure: false,
@@ -6996,6 +7006,7 @@ mod tests {
                 network: Network::Tcp,
                 transport: StreamTransport::Raw,
                 security: StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: None,
                     fingerprint: Some("firefox".to_owned()),
                     allow_insecure: false,
@@ -7027,6 +7038,7 @@ mod tests {
                 .tcp_connector_for(&domain_tcp_target("rewritten.example"))
                 .expect("derive DNS TLS connector"),
             ConnectorConfig::Tls(TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "rewritten.example".to_owned(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: vec![[0x44; 32]],
@@ -7057,6 +7069,7 @@ mod tests {
             };
             settings.server = server;
             outbound.stream.security = StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: configured_name,
                 fingerprint: Some("unsafe".to_owned()),
                 pinned_peer_cert_sha256: vec![[0x55; 32]],
@@ -7069,6 +7082,7 @@ mod tests {
             assert_eq!(
                 built.transport(),
                 &ConnectorConfig::Tls(TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name: expected_name.to_owned(),
                     allow_insecure: false,
                     pinned_peer_cert_sha256: vec![[0x55; 32]],
@@ -7324,6 +7338,7 @@ mod tests {
                 network: Network::Tcp,
                 transport: StreamTransport::Raw,
                 security: StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: Some("resolver.example".to_owned()),
                     fingerprint: None,
                     allow_insecure: false,
@@ -10253,6 +10268,7 @@ mod tests {
 
     fn tls_security(server_name: Option<&str>, alpn: &[&str]) -> StreamSecurity {
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: server_name.map(str::to_owned),
             fingerprint: Some("chrome".to_owned()),
             allow_insecure: false,
@@ -10889,6 +10905,7 @@ mod tests {
         ] {
             let security = match (tls_server_name, reality) {
                 (Some(name), false) => StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: Some(name.to_owned()),
                     fingerprint: None,
                     allow_insecure: false,
@@ -10936,6 +10953,7 @@ mod tests {
         let outbound = grpc_vless(
             grpc_settings(None),
             StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: None,
                 fingerprint: None,
                 allow_insecure: false,
@@ -11116,6 +11134,7 @@ mod tests {
             ),
             (
                 StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: Some("例え.jp".to_owned()),
                     fingerprint: None,
                     allow_insecure: false,
@@ -11129,6 +11148,7 @@ mod tests {
             ),
             (
                 StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: None,
                     fingerprint: None,
                     allow_insecure: false,
@@ -11234,6 +11254,7 @@ mod tests {
                 grpc_vless(
                     grpc_settings(None),
                     StreamSecurity::Tls(TlsSettings {
+                        cipher_suites: Vec::new(),
                         server_name: Some(forged.to_owned()),
                         fingerprint: None,
                         allow_insecure: false,
@@ -12280,6 +12301,7 @@ mod tests {
         let error = validate_connector_flow(
             Some(VISION_FLOW),
             &ConnectorConfig::Tls(TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "example.com".to_owned(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: Vec::new(),
@@ -12394,6 +12416,7 @@ mod tests {
         let flow = validate_connector_flow(
             Some(VISION_FLOW),
             &ConnectorConfig::Tls(TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "example.com".to_owned(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: Vec::new(),

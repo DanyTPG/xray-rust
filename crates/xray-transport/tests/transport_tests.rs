@@ -327,6 +327,7 @@ mod transport_tests {
 
     fn pinned_tls_config(server_name: &str, pin: [u8; 32]) -> TlsClientConfig {
         TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: server_name.to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: vec![pin],
@@ -514,6 +515,7 @@ mod transport_tests {
         let connector = TlsConnector::with_pinned_client_config(client_config);
         let target = Target::new(TargetAddr::Ip(addr.ip()), addr.port(), Network::Tcp);
         let config = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -548,6 +550,7 @@ mod transport_tests {
 
         let connector = TlsConnector::with_pinned_client_config(client_config);
         let config = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -574,6 +577,7 @@ mod transport_tests {
             .with_socket_protector(protector.clone());
         let target = Target::new(TargetAddr::Ip(addr.ip()), addr.port(), Network::Tcp);
         let config = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -603,6 +607,7 @@ mod transport_tests {
             Network::Tcp,
         );
         let config = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -626,6 +631,7 @@ mod transport_tests {
             Network::Tcp,
         );
         let config = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "bad name".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -651,6 +657,7 @@ mod transport_tests {
         ));
         let target = Target::new(TargetAddr::Ip(addr.ip()), addr.port(), Network::Tcp);
         let config = ConnectorConfig::Tls(TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -769,6 +776,7 @@ mod transport_tests {
             Network::Tcp,
         );
         let config = ConnectorConfig::Tls(TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -818,6 +826,7 @@ mod transport_tests {
         let connector = TlsConnector::with_pinned_client_config(client_config)
             .with_socket_protector(protector.clone());
         let config = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -845,6 +854,7 @@ mod transport_tests {
         let connector = TlsConnector::with_pinned_client_config(client_config)
             .with_socket_protector(protector.clone());
         let config = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "bad name".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1038,6 +1048,7 @@ mod transport_tests {
     #[tokio::test]
     async fn tcp_connector_rejects_tls_config_without_plaintext_downgrade() {
         let connector = TcpConnector::new(ConnectorConfig::Tls(TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1122,6 +1133,7 @@ mod transport_tests {
         let connector = TlsConnector::system().expect("system roots must load");
 
         let chrome = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1161,6 +1173,7 @@ mod transport_tests {
         let clone = connector.clone();
 
         let chrome = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1188,6 +1201,7 @@ mod transport_tests {
         let connector = TlsConnector::system().expect("system roots must load");
 
         let h2 = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1228,6 +1242,7 @@ mod transport_tests {
         let connector = TlsConnector::system().expect("system roots must load");
 
         let verifying = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1309,6 +1324,7 @@ mod transport_tests {
         let connector = TlsConnector::with_pinned_client_config(Arc::clone(&client_config));
 
         let chrome = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1338,6 +1354,7 @@ mod transport_tests {
 
         let error = connector
             .client_config_for(&TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "example.com".to_owned(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: Vec::new(),
@@ -1358,6 +1375,7 @@ mod transport_tests {
 
     fn raw_carrier_tls_config() -> ConnectorConfig {
         ConnectorConfig::Tls(TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),

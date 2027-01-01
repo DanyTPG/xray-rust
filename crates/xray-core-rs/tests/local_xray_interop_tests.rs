@@ -260,6 +260,7 @@ async fn rust_socks_clients_open_parallel_echo_flows_through_local_xray_vless_tl
             let rust_config = rust_core_config_with_security(
                 xray.addr,
                 StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: Some(TLS_SERVER_NAME.to_owned()),
                     fingerprint: Some(fingerprint.to_owned()),
                     allow_insecure: true,
@@ -566,6 +567,7 @@ fn rust_tls_core_config_and_dialer(
     let rust_config = rust_core_config_with_security(
         xray.addr,
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some(TLS_SERVER_NAME.to_owned()),
             fingerprint: None,
             allow_insecure: false,
@@ -929,6 +931,7 @@ async fn run_local_xray_vless_shaped_tls_burst_interop(fingerprint: &str, flow_c
     let rust_config = rust_core_config_with_security(
         xray.addr,
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some(TLS_SERVER_NAME.to_owned()),
             fingerprint: Some(fingerprint.to_owned()),
             allow_insecure: true,
@@ -2941,6 +2944,7 @@ async fn run_local_xray_stream_transport_interop(
     let (client_security, dialer) = if over_tls {
         (
             StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: Some(TLS_SERVER_NAME.to_owned()),
                 // Use the production shaping path here. A pinned rustls config
                 // bypasses both fingerprint shaping and the transport-aware
@@ -3273,6 +3277,7 @@ async fn run_local_xray_xhttp_interop_with(
             XrayInboundSecurity::Tls,
             Some("http/1.1"),
             StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: Some(TLS_SERVER_NAME.to_owned()),
                 fingerprint: Some("chrome".to_owned()),
                 allow_insecure: true,
@@ -3285,6 +3290,7 @@ async fn run_local_xray_xhttp_interop_with(
             XrayInboundSecurity::Tls,
             Some("h2"),
             StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: Some(TLS_SERVER_NAME.to_owned()),
                 fingerprint: Some("chrome".to_owned()),
                 allow_insecure: true,
@@ -3302,6 +3308,7 @@ async fn run_local_xray_xhttp_interop_with(
             XrayInboundSecurity::Tls,
             Some("h3"),
             StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: Some(TLS_SERVER_NAME.to_owned()),
                 fingerprint: Some("chrome".to_owned()),
                 allow_insecure: true,
@@ -3925,6 +3932,7 @@ fn grpc_client_security(security: XrayInboundSecurity) -> StreamSecurity {
     match security {
         XrayInboundSecurity::None => StreamSecurity::None,
         XrayInboundSecurity::Tls => StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some(TLS_SERVER_NAME.to_owned()),
             fingerprint: Some(GRPC_TLS_FINGERPRINT.to_owned()),
             allow_insecure: true,
@@ -4592,6 +4600,7 @@ async fn udp_hop_xhttp_h3_keeps_a_flow_across_hops_to_xray() {
         let mut rust_config = rust_xhttp_core_config(
             nominal,
             StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: Some(TLS_SERVER_NAME.to_owned()),
                 fingerprint: Some("chrome".to_owned()),
                 allow_insecure: true,
@@ -4675,6 +4684,7 @@ async fn xhttp_h3_chrome_parrot_keeps_a_flow_across_network_changes() {
         let rust_config = rust_xhttp_core_config(
             relay.address,
             StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: Some(TLS_SERVER_NAME.to_owned()),
                 fingerprint: Some("chrome".to_owned()),
                 allow_insecure: true,
@@ -4762,6 +4772,7 @@ async fn xhttp_h3_bbr_profiles_interop() {
             let mut rust_config = rust_xhttp_core_config(
                 xray.addr,
                 StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: Some(TLS_SERVER_NAME.to_owned()),
                     fingerprint: Some("chrome".to_owned()),
                     allow_insecure: true,
@@ -4848,6 +4859,7 @@ async fn xhttp_h3_chrome_parrot_interop() {
             let mut rust_config = rust_xhttp_core_config(
                 relay.address,
                 StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: Some(TLS_SERVER_NAME.to_owned()),
                     fingerprint: Some("chrome".to_owned()),
                     allow_insecure: true,
@@ -4998,6 +5010,7 @@ async fn header_custom_udp_xhttp_h3_modes_and_noise_order() {
     let checkout = resolve_xray_checkout();
     let h3 = || {
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some(TLS_SERVER_NAME.to_owned()),
             fingerprint: Some("chrome".to_owned()),
             allow_insecure: true,

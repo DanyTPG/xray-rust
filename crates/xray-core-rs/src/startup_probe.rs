@@ -354,6 +354,7 @@ async fn run_startup_probe_inner(
             tls_connector.connect_stream(
                 stream,
                 &TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name: parsed.host.clone(),
                     allow_insecure: false,
                     pinned_peer_cert_sha256: Vec::new(),

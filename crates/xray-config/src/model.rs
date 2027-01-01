@@ -2852,6 +2852,10 @@ pub struct SocketOptions {
     /// `penetrate`: an XHTTP `downloadSettings` takes these options instead
     /// of its own.
     pub penetrate: bool,
+    /// `dialMode`: Patterniha's per-write `oob`/`ttl` steps or a
+    /// `Decoy222` decoy for the first writes of a dialed TCP connection;
+    /// `None` when absent, null or empty.
+    pub dial_mode: Option<crate::dialmode::DialMode>,
     /// `customSockopt`, applied in order after the options above.
     pub custom: Vec<CustomSocketOption>,
 }
@@ -3091,6 +3095,8 @@ pub struct TlsSettings {
     pub allow_insecure: bool,
     /// `tlsSettings.alpn`, verbatim.
     pub alpn: Vec<String>,
+    /// Colon-separated list of supported cipher suites from `tlsSettings.cipherSuites`.
+    pub cipher_suites: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

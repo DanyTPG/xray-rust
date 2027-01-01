@@ -87,6 +87,7 @@ async fn protect_rejection_sends_no_tcp_tls_or_reality_bytes() {
     for connector in [
         ConnectorConfig::Tcp,
         ConnectorConfig::Tls(TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".into(),
             allow_insecure: false,
             pinned_peer_cert_sha256: vec![],

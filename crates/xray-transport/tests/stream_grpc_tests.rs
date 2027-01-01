@@ -4756,6 +4756,7 @@ mod stream_grpc_pool_tests {
             .expect("a loopback listener");
         let addr = listener.local_addr().expect("the listener's address");
         let connector = ConnectorConfig::Tls(TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "localhost".to_owned(),
             allow_insecure: true,
             pinned_peer_cert_sha256: Vec::new(),
@@ -4977,6 +4978,7 @@ mod stream_grpc_pool_tests {
             .expect("a loopback listener");
         let addr = listener.local_addr().expect("the listener's address");
         let connector = ConnectorConfig::Tls(TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "localhost".to_owned(),
             allow_insecure: true,
             pinned_peer_cert_sha256: Vec::new(),

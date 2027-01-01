@@ -91,6 +91,7 @@ fn hello_retry_request(client_hello: &[u8], extensions: &[(u16, Vec<u8>)]) -> Ve
 
 async fn dial(fingerprint: &str, alpn: &[String], addr: SocketAddr) {
     let config = TlsClientConfig {
+        cipher_suites: Vec::new(),
         server_name: "server.test".to_owned(),
         allow_insecure: true,
         pinned_peer_cert_sha256: Vec::new(),
@@ -363,6 +364,7 @@ async fn shaped_handshakes_complete_through_openssl_hello_retry_requests() {
             "hellochrome_120",
         ] {
             let config = TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "server.test".to_owned(),
                 allow_insecure: true,
                 pinned_peer_cert_sha256: Vec::new(),

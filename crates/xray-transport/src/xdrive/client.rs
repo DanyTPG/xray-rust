@@ -919,6 +919,7 @@ mod tests {
             dialer: TransportDialer::system().unwrap(),
             resolver: Arc::new(crate::SystemDnsResolver),
             tls: TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: String::new(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: Vec::new(),
@@ -1000,6 +1001,7 @@ mod tests {
                 dialer: transport_dialer,
                 resolver: Arc::new(crate::SystemDnsResolver),
                 tls: TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name: String::new(),
                     allow_insecure: false,
                     pinned_peer_cert_sha256: Vec::new(),

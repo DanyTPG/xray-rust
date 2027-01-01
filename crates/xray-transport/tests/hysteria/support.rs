@@ -19,6 +19,7 @@ pub const DEADLINE: Duration = Duration::from_secs(8);
 
 pub fn tls_settings() -> TlsClientConfig {
     TlsClientConfig {
+        cipher_suites: Vec::new(),
         server_name: "localhost".into(),
         allow_insecure: false,
         pinned_peer_cert_sha256: vec![],

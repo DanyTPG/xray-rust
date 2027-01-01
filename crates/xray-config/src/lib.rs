@@ -1,4 +1,5 @@
 mod diagnostic;
+pub mod dialmode;
 mod geodata;
 mod geodata_cache;
 mod geodata_wire;
@@ -14,6 +15,9 @@ mod xray_uuid;
 pub use xray_vless_encryption::Encryption as VlessEncryption;
 
 pub use diagnostic::{Diagnostic, DiagnosticSeverity};
+pub use dialmode::{
+    parse_dial_mode, DecoyDrop, DecoyMethod, DecoyOption, DialMode, DialModeOption,
+};
 pub use geodata_cache::{
     geodata_cache_stats, trim_geodata_cache, GeodataCacheStats, RETAINED_UNUSED_GEODATA_BYTES,
 };

@@ -621,6 +621,7 @@ fn drive_spares_take_the_slot_paths_numbers() {
                 .to_vec(),
             http: XdriveHttpConfig {
                 tls: crate::TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name: String::new(),
                     allow_insecure: false,
                     pinned_peer_cert_sha256: Vec::new(),

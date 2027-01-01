@@ -12,6 +12,7 @@ async fn xhttp_h3_salamander_and_gecko() {
     let checkout = resolve_xray_checkout();
     let h3 = || {
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some(TLS_SERVER_NAME.to_owned()),
             fingerprint: Some("chrome".to_owned()),
             allow_insecure: true,

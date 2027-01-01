@@ -92,6 +92,7 @@ mod utls_tls_shaping_tests {
 
     fn config(fingerprint: &str, alpn: &[&str]) -> TlsClientConfig {
         TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -545,6 +546,7 @@ mod utls_tls_shaping_tests {
     #[test]
     fn unsafe_fingerprint_leaves_the_hello_unshaped() {
         let hello = plain_tls_client_hello_bytes(&TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -571,6 +573,7 @@ mod utls_tls_shaping_tests {
     fn an_unshaped_hello_advertises_the_configured_alpn() {
         for fingerprint in [Some("unsafe".to_owned()), None] {
             let hello = plain_tls_client_hello_bytes(&TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "example.com".to_owned(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: Vec::new(),
@@ -597,6 +600,7 @@ mod utls_tls_shaping_tests {
     fn an_empty_alpn_list_leaves_the_unshaped_hello_without_the_extension() {
         for fingerprint in [Some("unsafe".to_owned()), None] {
             let hello = plain_tls_client_hello_bytes(&TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "example.com".to_owned(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: Vec::new(),
@@ -1301,6 +1305,7 @@ mod utls_tls_shaping_tests {
         for fingerprint in selectable_fingerprints() {
             for alpn in [&[][..], &["http/1.1"][..]] {
                 let ip = plain_tls_client_hello_bytes(&TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name: "203.0.113.10".to_owned(),
                     allow_insecure: true,
                     pinned_peer_cert_sha256: Vec::new(),
@@ -1448,6 +1453,7 @@ mod utls_tls_shaping_tests {
         // (`crates/xray-core-rs/tests/local_xray_interop_tests.rs`) does.
         let connector = TlsConnector::system().expect("system roots must load");
         let config = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: true,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1815,6 +1821,7 @@ mod utls_tls_shaping_tests {
     async fn dial_shaped(fingerprint: &str, addr: SocketAddr) -> Result<(), TransportError> {
         let connector = TlsConnector::system().expect("system roots must load");
         let config = TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".to_owned(),
             allow_insecure: true,
             pinned_peer_cert_sha256: Vec::new(),

@@ -50,6 +50,8 @@ pub(super) struct StreamCarrier {
     pub(super) xmc: Option<Arc<xray_transport::xmc::XmcConfig>>,
     /// `sockopt`, for every socket the carrier opens.
     pub(super) socket_options: Option<Arc<xray_transport::SocketOptions>>,
+    /// `sockopt.dialMode`, the innermost writer of every TCP carrier.
+    pub(super) dial_mode: Option<Arc<xray_transport::dialmode::DialMode>>,
     /// `sockopt.addressPortStrategy`, for the server's address and port.
     pub(super) address_port: xray_config::AddressPortStrategy,
     /// `sockopt.domainStrategy`, for the address a domain server resolves
@@ -126,6 +128,7 @@ impl StreamCarrier {
             download: build_xhttp_download(stream, unencrypted_payload)?,
             happy_eyeballs: happy_eyeballs_config(stream),
             socket_options: socket_options::compile(stream),
+            dial_mode: socket_options::dial_mode(stream),
             address_port: address_port_strategy(stream),
             domain_strategy: domain_strategy(stream),
         })
@@ -155,8 +158,12 @@ impl StreamCarrier {
             Some(sudoku) => Cow::Owned(dialer.into_owned().with_tcp_sudoku(sudoku.clone())),
             None => dialer,
         };
-        match &self.xmc {
+        let dialer = match &self.xmc {
             Some(xmc) => Cow::Owned(dialer.into_owned().with_tcp_xmc(xmc.clone())),
+            None => dialer,
+        };
+        match &self.dial_mode {
+            Some(mode) => Cow::Owned(dialer.into_owned().with_dial_mode(mode.clone())),
             None => dialer,
         }
     }
@@ -413,6 +420,7 @@ pub(super) fn build_connector(
             verify_peer_cert_by_name: tls.verify_peer_cert_by_name.clone(),
             alpn: tls.alpn.clone(),
             fingerprint: tls.fingerprint.clone(),
+            cipher_suites: tls.cipher_suites.clone(),
         }),
         StreamSecurity::Reality(reality) => ConnectorConfig::Reality(RealityClientConfig {
             server_name: server_name(Some(&reality.server_name)),
@@ -890,6 +898,7 @@ pub(super) fn realm_config(
     let tls = (scheme == RealmScheme::Https).then(|| {
         let settings = realm.tls.as_ref();
         TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: settings
                 .and_then(|tls| tls.server_name.clone())
                 .filter(|name| !name.is_empty())

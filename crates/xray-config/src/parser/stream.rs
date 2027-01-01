@@ -1252,6 +1252,7 @@ impl Parser<'_> {
             "trustedXForwardedFor",
             at("trustedXForwardedFor"),
         );
+        let dial_mode = self.dial_mode_at(socket_options, &at("dialMode"));
         let custom = self.parse_custom_socket_options(socket_options, &at("customSockopt"));
         let address_port_strategy =
             self.address_port_strategy_at(socket_options, &at("addressPortStrategy"));
@@ -1274,6 +1275,7 @@ impl Parser<'_> {
             tcp_mptcp: tcp_mptcp?,
             penetrate: penetrate?,
             custom: custom?,
+            dial_mode: dial_mode?,
         })
     }
 
@@ -1339,6 +1341,55 @@ impl Parser<'_> {
                     path,
                     format!("field `{key}` must be an array of strings or null"),
                 );
+                None
+            }
+        }
+    }
+
+    /// Patterniha `sockopt.dialMode`: parsed by
+    /// [`crate::dialmode::parse_dial_mode`]; empty is no mode, as there.
+    /// A Decoy222 mode beside `tcpFastOpen`/`tcpMptcp` is refused, as
+    /// Patterniha refuses the combination.
+    fn dial_mode_at(
+        &mut self,
+        socket_options: &Value,
+        path: &str,
+    ) -> Option<Option<crate::dialmode::DialMode>> {
+        let Some(value) = socket_options.get("dialMode") else {
+            return Some(None);
+        };
+        if value.is_null() {
+            return Some(None);
+        }
+        let Some(text) = value.as_str() else {
+            self.error(path, "dialMode must be a string");
+            return None;
+        };
+        if text.is_empty() {
+            return Some(None);
+        }
+        match crate::dialmode::parse_dial_mode(text) {
+            Ok(mode) => {
+                if let crate::dialmode::DialMode::Decoy(decoy) = &mode {
+                    if let Some(warning) = decoy.warning() {
+                        self.warning(path, warning);
+                    }
+                    let fast_open = socket_options
+                        .get("tcpFastOpen")
+                        .is_some_and(|v| v.as_bool() == Some(true) || v.as_i64().is_some_and(|n| n > 0));
+                    if fast_open {
+                        self.error(path, "dialMode Decoy222 cannot be used with tcpFastOpen");
+                        return None;
+                    }
+                    if socket_options.get("tcpMptcp").and_then(Value::as_bool) == Some(true) {
+                        self.error(path, "dialMode Decoy222 cannot be used with tcpMptcp");
+                        return None;
+                    }
+                }
+                Some(Some(mode))
+            }
+            Err(message) => {
+                self.error(path, message);
                 None
             }
         }
@@ -1660,6 +1711,7 @@ impl Parser<'_> {
             }
         };
         let alpn = self.parse_tls_alpn(tls_settings, path);
+        let cipher_suites = self.parse_tls_cipher_suites(tls_settings, path);
 
         TlsSettings {
             server_name: tls_settings
@@ -1670,6 +1722,7 @@ impl Parser<'_> {
             verify_peer_cert_by_name,
             allow_insecure,
             alpn,
+            cipher_suites,
         }
     }
 
@@ -1776,14 +1829,43 @@ impl Parser<'_> {
         alpn
     }
 
+    /// `tlsSettings.cipherSuites`: Xray's colon-separated suite names,
+    /// verbatim. Names are resolved against the crypto provider when the
+    /// client config is built, where an unrecognized or unsupported list
+    /// fails the connection setup instead of silently widening the offer.
+    fn parse_tls_cipher_suites(&mut self, settings: Option<&Value>, path: &str) -> Vec<String> {
+        let path = format!("{path}.cipherSuites");
+        let Some(value) = settings.and_then(|settings| settings.get("cipherSuites")) else {
+            return Vec::new();
+        };
+        let encoded = match value {
+            Value::Null => return Vec::new(),
+            Value::String(encoded) => encoded,
+            _ => {
+                self.error(path, "field `cipherSuites` must be a string or null");
+                return Vec::new();
+            }
+        };
+
+        encoded
+            .split(':')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(ToOwned::to_owned)
+            .collect()
+    }
+
     /// `tlsSettings` fields Xray-core accepts that change nothing here.
     ///
-    /// `minVersion`, `maxVersion`, `cipherSuites` and `curvePreferences`
-    /// reach only Go's own crypto/tls: with a uTLS fingerprint, the default,
-    /// Xray-core's `copyConfig` drops them and the fingerprint's hello decides
-    /// all four. With `fingerprint: "unsafe"` Xray-core applies them, and
-    /// they are refused here; a QUIC handshake keeps its own versions, suites
-    /// and groups. `useSystemCA` picks the operating system's
+    /// `minVersion`, `maxVersion` and `curvePreferences` reach only Go's own
+    /// crypto/tls: with a uTLS fingerprint, the default, Xray-core's
+    /// `copyConfig` drops them and the fingerprint's hello decides all
+    /// three. With `fingerprint: "unsafe"` Xray-core applies them, and they
+    /// are refused here; a QUIC handshake keeps its own versions, suites
+    /// and groups. `cipherSuites` is the exception: the unshaped handshake
+    /// applies it by filtering the crypto provider's suites, as Xray-core
+    /// does, so it is accepted there and only warned about with a shaped
+    /// fingerprint, whose hello decides the suites. `useSystemCA` picks the operating system's
     /// store over Go's bundled roots; the bundled Mozilla roots stay in use
     /// here. `show` is REALITY's debug switch and no TLS field.
     ///
@@ -1814,7 +1896,7 @@ impl Parser<'_> {
                 "tls `{key}` is not supported with fingerprint `unsafe`: Xray-core applies it to that handshake, and the rustls handshake here would not"
             )
         };
-        for key in ["minVersion", "maxVersion", "cipherSuites"] {
+        for key in ["minVersion", "maxVersion"] {
             match settings.get(key) {
                 None | Some(Value::Null) => {}
                 Some(Value::String(text)) if text.is_empty() => {}
@@ -1827,6 +1909,18 @@ impl Parser<'_> {
                 ),
                 Some(_) => self.error(at(key), format!("field `{key}` must be a string or null")),
             }
+        }
+        match settings.get("cipherSuites") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(text)) if text.is_empty() => {}
+            // Applied on the unshaped handshake; see the doc comment above.
+            Some(Value::String(_)) if unshaped => {}
+            Some(Value::String(_)) => self.warning(
+                at("cipherSuites"),
+                "tls `cipherSuites` is ignored: a uTLS fingerprint's ClientHello decides it, as in Xray-core",
+            ),
+            // A non-string is reported by `parse_tls_cipher_suites`.
+            Some(_) => {}
         }
         match settings.get("curvePreferences") {
             None | Some(Value::Null) => {}

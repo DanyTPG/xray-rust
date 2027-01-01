@@ -128,6 +128,10 @@ pub struct TlsClientConfig {
     /// mean no shaping; `None` is the value used by call sites that predate
     /// fingerprint support.
     pub fingerprint: Option<String>,
+    /// Colon-separated list of supported cipher suites from `tlsSettings.cipherSuites`.
+    /// Applied on the unshaped (`unsafe`) handshake by filtering the crypto
+    /// provider's suites; a shaped fingerprint's ClientHello decides instead.
+    pub cipher_suites: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]

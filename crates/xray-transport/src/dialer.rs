@@ -56,6 +56,7 @@ struct Replaced {
     tcp_preamble: Option<Arc<TcpPreamble>>,
     realm_resolver: Option<Arc<dyn crate::DnsResolver>>,
     datagram_hop: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    dial_mode: Option<Arc<crate::dialmode::DialMode>>,
 }
 
 #[derive(Clone)]
@@ -290,6 +291,95 @@ impl TransportDialer {
     pub fn with_tcp_fragment(mut self, config: Arc<crate::TcpFragmentConfig>) -> Self {
         self.tcp_fragment = Some(config);
         self
+    }
+
+    /// Applies Patterniha `sockopt.dialMode` to every direct TCP carrier
+    /// this dialer opens, as the innermost writer below the fragment and
+    /// wire masks, as in Patterniha's system dialer. A chained carrier
+    /// (`dialerProxy`) is left as it is, with a warning, as there.
+    pub fn with_dial_mode(mut self, mode: Arc<crate::dialmode::DialMode>) -> Self {
+        Arc::make_mut(self.replaced.get_or_insert_with(Default::default)).dial_mode = Some(mode);
+        self
+    }
+
+    pub fn dial_mode(&self) -> Option<&Arc<crate::dialmode::DialMode>> {
+        self.replaced
+            .as_ref()
+            .and_then(|replaced| replaced.dial_mode.as_ref())
+    }
+
+    fn without_dial_mode(mut self) -> Self {
+        if let Some(replaced) = &mut self.replaced {
+            Arc::make_mut(replaced).dial_mode = None;
+        }
+        self
+    }
+
+    /// The Decoy222 embed decoy for a TLS dial, when this dialer's
+    /// dialMode asks for one: a decoy ClientHello in the real hello's
+    /// fingerprint, as Patterniha's EmbedDecoy builds it.
+    fn embed_decoy(&self, tls: &crate::TlsClientConfig) -> Option<Arc<Vec<u8>>> {
+        let decoy = self.dial_mode()?.decoy.as_ref()?;
+        if !decoy.embedded() {
+            return None;
+        }
+        let fingerprint = tls.fingerprint.as_deref()?;
+        crate::dialmode::decoy_client_hello_fp(&decoy.decoy, fingerprint, 0).map(Arc::new)
+    }
+
+    /// A direct TCP carrier in this dialer's dialMode writer, when one is
+    /// set; the bare socket otherwise. `embed_decoy` is the decoy hello
+    /// the TLS layer embedded, for Decoy222 embed.
+    fn wrap_dial_mode(
+        &self,
+        stream: tokio::net::TcpStream,
+        peer: SocketAddr,
+        embed_decoy: Option<Vec<u8>>,
+    ) -> Result<BoxedTransportStream, TransportError> {
+        let Some(mode) = self.dial_mode() else {
+            return Ok(Box::new(stream));
+        };
+        let local = stream.local_addr().map_err(TransportError::Tcp)?;
+        #[cfg(unix)]
+        let fd = {
+            use std::os::fd::AsRawFd;
+            Some(stream.as_raw_fd())
+        };
+        #[cfg(not(unix))]
+        let fd = None;
+        // Embed auto redials the bare socket, as Patterniha's DialInitial.
+        let redial_dialer = self.clone().without_dial_mode();
+        let redial: crate::dialmode::RedialFn = Arc::new(move || {
+            let dialer = redial_dialer.clone();
+            Box::pin(async move {
+                let target = Target::new(
+                    TargetAddr::Ip(peer.ip()),
+                    peer.port(),
+                    xray_routing::Network::Tcp,
+                );
+                let (stream, peer) = dialer
+                    .connect_direct_tcp(&target, &[peer], None)
+                    .await
+                    .map_err(|error| std::io::Error::other(error.to_string()))?;
+                #[cfg(unix)]
+                let fd = {
+                    use std::os::fd::AsRawFd;
+                    Some(stream.as_raw_fd())
+                };
+                #[cfg(not(unix))]
+                let fd = None;
+                Ok((Box::new(stream) as BoxedTransportStream, fd, peer))
+            })
+        });
+        Ok(Box::new(crate::dialmode::DialModeStream::new(
+            Box::new(stream),
+            fd,
+            local,
+            peer,
+            Arc::clone(mode),
+            embed_decoy,
+            Some(redial),
+        )))
     }
 
     /// Runs this `header-custom` handshake on every TCP carrier as soon as it
@@ -711,7 +801,9 @@ impl TransportDialer {
         let (tcp, peer) = self
             .connect_direct_tcp(original_target, candidates, happy_eyeballs)
             .await?;
-        let stream = self.masked_direct_carrier(tcp, peer).await?;
+        let local = tcp.local_addr().map_err(TransportError::Tcp)?;
+        let tcp = self.wrap_dial_mode(tcp, peer, None)?;
+        let stream = self.masked_direct_carrier(tcp, local, peer).await?;
         let stream = self.mask_tcp_carrier(stream);
         let stream = match prepared {
             Some(prepared) => {
@@ -740,9 +832,19 @@ impl TransportDialer {
             ConnectorConfig::Tls(tls_config) => {
                 // Validate the complete TLS shape before the proxy or the
                 // platform socket performs any I/O.
-                let prepared = self.tls.prepare_stream(tls_config, alpn_policy)?;
+                let embed_decoy = self.embed_decoy(tls_config);
+                let prepared = self.tls.prepare_stream_with_embed(
+                    tls_config,
+                    alpn_policy,
+                    embed_decoy.clone(),
+                )?;
                 let stream = self
-                    .connect_tcp_carrier(original_target, candidates, happy_eyeballs)
+                    .connect_tcp_carrier_embed(
+                        original_target,
+                        candidates,
+                        happy_eyeballs,
+                        embed_decoy.map(|decoy| (*decoy).clone()),
+                    )
                     .await?;
                 match alpn_policy {
                     // The raw transport hands this TLS session to VLESS
@@ -799,13 +901,16 @@ impl TransportDialer {
                     let (stream, peer) = self
                         .connect_candidates(candidates, first, race_config)
                         .await?;
-                    if self.has_wire_mask() {
-                        let stream = self.masked_direct_carrier(stream, peer).await?;
+                    if self.has_wire_mask() || self.dial_mode().is_some() {
+                        let local = stream.local_addr().map_err(TransportError::Tcp)?;
+                        let stream = self.wrap_dial_mode(stream, peer, None)?;
+                        let stream = self.masked_direct_carrier(stream, local, peer).await?;
                         let stream = crate::fragment::FragmentStream::new(stream, fragment.clone());
                         return prepared.complete_over_stream(Box::new(stream)).await;
                     }
+                    let local = stream.local_addr().map_err(TransportError::Tcp)?;
                     let mut stream = stream;
-                    self.direct_carrier_opening(&mut stream, peer).await?;
+                    self.direct_carrier_opening(&mut stream, local, peer).await?;
                     return prepared.complete_fragmented(stream, fragment.clone()).await;
                 }
 
@@ -841,12 +946,15 @@ impl TransportDialer {
                 let (stream, peer) = self
                     .connect_candidates(candidates, first, race_config)
                     .await?;
-                if self.has_wire_mask() {
-                    let stream = self.masked_direct_carrier(stream, peer).await?;
+                if self.has_wire_mask() || self.dial_mode().is_some() {
+                    let local = stream.local_addr().map_err(TransportError::Tcp)?;
+                    let stream = self.wrap_dial_mode(stream, peer, None)?;
+                    let stream = self.masked_direct_carrier(stream, local, peer).await?;
                     return prepared.complete_over_stream(stream).await;
                 }
+                let local = stream.local_addr().map_err(TransportError::Tcp)?;
                 let mut stream = stream;
-                self.direct_carrier_opening(&mut stream, peer).await?;
+                self.direct_carrier_opening(&mut stream, local, peer).await?;
 
                 prepared.complete(stream).await
             }
@@ -897,8 +1005,19 @@ impl TransportDialer {
         candidates: &[SocketAddr],
         happy_eyeballs: Option<&HappyEyeballsConfig>,
     ) -> Result<BoxedTransportStream, TransportError> {
+        self.connect_tcp_carrier_embed(original_target, candidates, happy_eyeballs, None)
+            .await
+    }
+
+    async fn connect_tcp_carrier_embed(
+        &self,
+        original_target: &Target,
+        candidates: &[SocketAddr],
+        happy_eyeballs: Option<&HappyEyeballsConfig>,
+        embed_decoy: Option<Vec<u8>>,
+    ) -> Result<BoxedTransportStream, TransportError> {
         let stream = self
-            .connect_tcp_carrier_unmasked(original_target, candidates, happy_eyeballs)
+            .connect_tcp_carrier_unmasked(original_target, candidates, happy_eyeballs, embed_decoy)
             .await?;
         Ok(self.mask_tcp_carrier(stream))
     }
@@ -915,8 +1034,14 @@ impl TransportDialer {
         original_target: &Target,
         candidates: &[SocketAddr],
         happy_eyeballs: Option<&HappyEyeballsConfig>,
+        embed_decoy: Option<Vec<u8>>,
     ) -> Result<BoxedTransportStream, TransportError> {
         if let Some(connector) = &self.resolved_tcp_connector {
+            if self.dial_mode().is_some() {
+                tracing::warn!(
+                    "dialMode does nothing on an outbound with dialerProxy: set it on that outbound"
+                );
+            }
             let mut stream = connector
                 .connect_resolved(original_target, candidates, happy_eyeballs)
                 .await?;
@@ -935,26 +1060,28 @@ impl TransportDialer {
         let (stream, peer) = self
             .connect_direct_tcp(original_target, candidates, happy_eyeballs)
             .await?;
-        self.masked_direct_carrier(stream, peer).await
+        let local = stream.local_addr().map_err(TransportError::Tcp)?;
+        let stream = self.wrap_dial_mode(stream, peer, embed_decoy)?;
+        self.masked_direct_carrier(stream, local, peer).await
     }
 
     /// A direct carrier past its preamble, in `sudoku` or `xmc`, then past the
     /// `header-custom` handshake, which reads the socket's own addresses.
     async fn masked_direct_carrier(
         &self,
-        mut stream: tokio::net::TcpStream,
+        mut stream: BoxedTransportStream,
+        local: SocketAddr,
         peer: SocketAddr,
     ) -> Result<BoxedTransportStream, TransportError> {
         if !self.has_wire_mask() {
-            self.direct_carrier_opening(&mut stream, peer).await?;
-            return Ok(Box::new(stream));
+            self.direct_carrier_opening(&mut stream, local, peer).await?;
+            return Ok(stream);
         }
-        let local = stream.local_addr().map_err(TransportError::Tcp)?;
         if let Some(preamble) = self.tcp_preamble() {
             let preamble = preamble(local, peer);
             Box::pin(Self::write_tcp_preamble(&mut stream, preamble)).await?;
         }
-        let mut stream = self.wire_carrier(Box::new(stream), peer).await?;
+        let mut stream = self.wire_carrier(stream, peer).await?;
         self.header_custom_handshake(&mut stream, local, peer)
             .await?;
         Ok(stream)
@@ -962,16 +1089,19 @@ impl TransportDialer {
 
     /// The preamble and the `header-custom` handshake over a direct socket
     /// connected to `peer`, which no `sudoku` or `xmc` mask wraps.
-    async fn direct_carrier_opening(
+    async fn direct_carrier_opening<S>(
         &self,
-        stream: &mut tokio::net::TcpStream,
+        stream: &mut S,
+        local: SocketAddr,
         peer: SocketAddr,
-    ) -> Result<(), TransportError> {
+    ) -> Result<(), TransportError>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + ?Sized,
+    {
         let preamble = self.tcp_preamble();
         if preamble.is_none() && self.tcp_header_custom().is_none() {
             return Ok(());
         }
-        let local = stream.local_addr().map_err(TransportError::Tcp)?;
         if let Some(preamble) = preamble {
             // Boxed: few carriers have one, and all would hold its state.
             Box::pin(Self::write_tcp_preamble(stream, preamble(local, peer))).await?;
@@ -1118,6 +1248,7 @@ mod tests {
             xicmp: None,
         };
         let tls = ConnectorConfig::Tls(crate::TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "server.test".into(),
             allow_insecure: false,
             pinned_peer_cert_sha256: vec![],

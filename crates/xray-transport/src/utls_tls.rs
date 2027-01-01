@@ -73,6 +73,9 @@ pub(crate) fn shaping_profile(
 pub(crate) struct UtlsClientHelloCustomizer {
     profile: &'static UtlsClientHelloProfile,
     alpn_override: Option<Vec<Vec<u8>>>,
+    /// Decoy222 embed: a whole decoy ClientHello record carried as an
+    /// unknown extension, as Patterniha's EmbedDecoy inserts it.
+    embed_decoy: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl UtlsClientHelloCustomizer {
@@ -84,7 +87,13 @@ impl UtlsClientHelloCustomizer {
         Self {
             profile,
             alpn_override: alpn_override_for(alpn, policy),
+            embed_decoy: None,
         }
+    }
+
+    pub(crate) fn with_embed_decoy(mut self, decoy: std::sync::Arc<Vec<u8>>) -> Self {
+        self.embed_decoy = Some(decoy);
+        self
     }
 }
 
@@ -153,12 +162,23 @@ impl ClientHelloCustomizer for UtlsClientHelloCustomizer {
         context: ClientHelloContext<'_>,
     ) -> Result<Option<ClientHelloPlan>, RustlsError> {
         let draws = HelloDraws::draw(self.profile)?;
+        // Patterniha: ext = 0xff02 + dice.Roll(0xfc), skipping 0xffce.
+        let embed = self.embed_decoy.as_ref().map(|decoy| {
+            let mut byte = [0u8; 1];
+            let _ = OsRng.try_fill_bytes(&mut byte);
+            let mut extension_type = 0xff02 + u16::from(byte[0]) % 0xfc;
+            if extension_type >= 0xffce {
+                extension_type += 1;
+            }
+            (extension_type, decoy.as_slice())
+        });
         let mut plan = apply_utls_profile(
             ClientHelloPlan::new(),
             self.profile,
             context,
             &draws,
             self.alpn_override.as_deref(),
+            embed,
         )?;
 
         if !profile_offers_tls13(self.profile) {

@@ -611,6 +611,7 @@ pub(crate) fn dns_tls_client_config(server: &NameServer) -> TlsClientConfig {
         NameServer::Domain { domain, .. } => domain.clone(),
     };
     TlsClientConfig {
+        cipher_suites: Vec::new(),
         server_name,
         allow_insecure: false,
         pinned_peer_cert_sha256: Vec::new(),
@@ -2626,6 +2627,7 @@ mod tests {
                 network: Network::Tcp,
                 transport: StreamTransport::Raw,
                 security: StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: Some("explicit-sni.test".to_owned()),
                     fingerprint: None,
                     allow_insecure: true,
@@ -2697,6 +2699,7 @@ mod tests {
                 network: Network::Tcp,
                 transport: StreamTransport::Raw,
                 security: StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: None,
                     fingerprint: None,
                     allow_insecure: false,
@@ -2819,6 +2822,7 @@ mod tests {
                 network: Network::Tcp,
                 transport: StreamTransport::Raw,
                 security: StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: None,
                     fingerprint: None,
                     allow_insecure: false,
@@ -2899,6 +2903,7 @@ mod tests {
                 network: Network::Tcp,
                 transport: StreamTransport::Raw,
                 security: StreamSecurity::Tls(TlsSettings {
+                    cipher_suites: Vec::new(),
                     server_name: Some("resolver.test".to_owned()),
                     fingerprint: None,
                     allow_insecure: true,

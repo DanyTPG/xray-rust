@@ -915,6 +915,7 @@ fn runtime_tun_config_with_tls_vision_vless_domain_server(
 ) -> CoreConfig {
     let mut outbound = vless_outbound(
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some(server_name.to_owned()),
             fingerprint: None,
             allow_insecure: false,
@@ -1294,6 +1295,7 @@ fn runtime_config_with_tls_vless_domain_server(
         }],
         outbounds: vec![vless_outbound(
             StreamSecurity::Tls(TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: Some(server_name.to_owned()),
                 fingerprint: None,
                 allow_insecure: false,
@@ -1886,6 +1888,7 @@ async fn parsed_xhttp_vision_is_rejected_before_dns_or_transport_dial() {
 fn selects_tls_vless_outbound_without_fingerprint() {
     let config = config_with_outbound(vless_outbound(
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some("server.example".to_owned()),
             fingerprint: None,
             allow_insecure: false,
@@ -1910,6 +1913,7 @@ fn selects_tls_vless_outbound_without_fingerprint() {
 fn selects_tls_explicit_server_name_over_domain_outbound() {
     let config = config_with_outbound(vless_outbound(
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some("override.example".to_owned()),
             fingerprint: None,
             allow_insecure: false,
@@ -1933,6 +1937,7 @@ fn selects_tls_explicit_server_name_over_domain_outbound() {
 fn selects_tls_server_name_from_domain_outbound_when_missing() {
     let config = config_with_outbound(vless_outbound(
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: None,
             fingerprint: None,
             allow_insecure: false,
@@ -1956,6 +1961,7 @@ fn selects_tls_server_name_from_domain_outbound_when_missing() {
 fn empty_tls_server_name_falls_back_to_domain_outbound() {
     let config = config_with_outbound(vless_outbound(
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some("".to_owned()),
             fingerprint: None,
             allow_insecure: false,
@@ -1979,6 +1985,7 @@ fn empty_tls_server_name_falls_back_to_domain_outbound() {
 fn missing_tls_server_name_falls_back_to_ip_outbound() {
     let config = config_with_outbound(vless_outbound(
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: None,
             fingerprint: None,
             allow_insecure: false,
@@ -2037,6 +2044,7 @@ fn rejects_vision_flow_for_raw_tcp_runtime_path() {
 fn selects_tls_vision_outbound_for_protected_stream_boundary() {
     let mut outbound = vless_outbound(
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some("example.com".to_owned()),
             fingerprint: None,
             allow_insecure: false,

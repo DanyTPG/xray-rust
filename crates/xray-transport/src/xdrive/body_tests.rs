@@ -241,6 +241,7 @@ async fn http1_stops_a_long_gzip_body_at_the_limit_and_drops_the_connection() {
         dialer: TransportDialer::system().unwrap(),
         resolver: Arc::new(crate::SystemDnsResolver),
         tls: TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: String::new(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -436,6 +437,7 @@ async fn http3_stops_a_long_gzip_body_at_the_limit_and_stops_the_stream() {
         dialer: TransportDialer::system().unwrap(),
         resolver: Arc::new(crate::SystemDnsResolver),
         tls: TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "storage.test".to_owned(),
             allow_insecure: false,
             pinned_peer_cert_sha256: vec![pin],

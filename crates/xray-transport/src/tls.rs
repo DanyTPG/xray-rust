@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// Identifies one rustls configuration shape. Two connections that agree on
-/// all six fields share a config, which matters less for build cost —
+/// all seven fields share a config, which matters less for build cost —
 /// webpki-roots ships pre-parsed statics, so building one is microseconds —
 /// than for continuity: a `ClientConfig` owns the resumption session store, so
 /// splitting configs splits session tickets and kx hints along with them.
@@ -41,6 +41,7 @@ struct ClientConfigKey {
     verify_peer_cert_by_name: Vec<String>,
     alpn: Vec<String>,
     fingerprint: Option<String>,
+    cipher_suites: Vec<String>,
     alpn_policy: TlsAlpnPolicy,
 }
 
@@ -306,6 +307,7 @@ impl TlsConnector {
                     verify_peer_cert_by_name,
                     alpn,
                     fingerprint,
+                    cipher_suites,
                 } = config;
                 let key = ClientConfigKey {
                     allow_insecure: *allow_insecure,
@@ -313,6 +315,7 @@ impl TlsConnector {
                     verify_peer_cert_by_name: verify_peer_cert_by_name.clone(),
                     alpn: alpn.clone(),
                     fingerprint: fingerprint.clone(),
+                    cipher_suites: cipher_suites.clone(),
                     alpn_policy,
                 };
 
@@ -353,6 +356,35 @@ impl TlsConnector {
     ) -> Result<PreparedTlsStream, TransportError> {
         Ok(PreparedTlsStream {
             client_config: self.client_config_for_policy(config, alpn_policy)?,
+            server_name: tls_server_name(config)?,
+        })
+    }
+
+    /// Like [`Self::prepare_stream`], with a Decoy222 embed decoy
+    /// ClientHello carried as an unknown extension of the shaped hello.
+    /// The decoy bytes differ per connection, so the config is built
+    /// fresh instead of taken from the cache. An unshaped (`unsafe`)
+    /// hello carries no decoy, as Patterniha's EmbedDecoy leaves a
+    /// stock handshake alone; the dialMode writer then warns or, when
+    /// strict, fails.
+    pub(crate) fn prepare_stream_with_embed(
+        &self,
+        config: &TlsClientConfig,
+        alpn_policy: TlsAlpnPolicy,
+        embed_decoy: Option<std::sync::Arc<Vec<u8>>>,
+    ) -> Result<PreparedTlsStream, TransportError> {
+        let Some(embed_decoy) = embed_decoy else {
+            return self.prepare_stream(config, alpn_policy);
+        };
+        if matches!(self.source.as_ref(), ConfigSource::Pinned(_)) {
+            return self.prepare_stream(config, alpn_policy);
+        }
+        Ok(PreparedTlsStream {
+            client_config: Arc::new(build_client_config_with_embed(
+                config,
+                alpn_policy,
+                Some(embed_decoy),
+            )?),
             server_name: tls_server_name(config)?,
         })
     }
@@ -904,6 +936,14 @@ fn build_client_config(
     config: &TlsClientConfig,
     alpn_policy: TlsAlpnPolicy,
 ) -> Result<rustls::ClientConfig, TransportError> {
+    build_client_config_with_embed(config, alpn_policy, None)
+}
+
+fn build_client_config_with_embed(
+    config: &TlsClientConfig,
+    alpn_policy: TlsAlpnPolicy,
+    embed_decoy: Option<std::sync::Arc<Vec<u8>>>,
+) -> Result<rustls::ClientConfig, TransportError> {
     let client_config = match crate::utls_tls::shaping_profile(config.fingerprint.as_deref())? {
         Some((fingerprint, profile)) => {
             let versions = profile_protocol_versions(profile);
@@ -921,13 +961,24 @@ fn build_client_config(
                 profile,
                 &mut client_config.cert_decompressors,
             );
-            client_config.client_hello_customizer = Some(Arc::new(
-                crate::utls_tls::UtlsClientHelloCustomizer::new(profile, &config.alpn, alpn_policy),
-            ));
+            let mut customizer =
+                crate::utls_tls::UtlsClientHelloCustomizer::new(profile, &config.alpn, alpn_policy);
+            if let Some(decoy) = embed_decoy {
+                customizer = customizer.with_embed_decoy(decoy);
+            }
+            client_config.client_hello_customizer = Some(Arc::new(customizer));
             client_config
         }
         None => {
+            // `cipherSuites` applies here, as it does on Xray-core's stock
+            // `tls.Client` handshake: filter the ring provider to the
+            // configured suites so the ClientHello offers only those. A
+            // shaped fingerprint's hello decides instead (warned about at
+            // parse time), so the shaped branch above does not filter.
+            let mut provider = rustls::crypto::ring::default_provider();
+            let _ = apply_cipher_suites_override(&mut provider, &config.cipher_suites)?;
             let mut client_config = unshaped_client_config(
+                Arc::new(provider),
                 config.allow_insecure,
                 &config.pinned_peer_cert_sha256,
                 &config.verify_peer_cert_by_name,
@@ -997,6 +1048,100 @@ fn profile_protocol_versions(
     }
 }
 
+pub(crate) fn parse_cipher_suite_id(raw: &str) -> Option<u16> {
+    let normalized = raw.trim().replace('-', "_").to_ascii_uppercase();
+    match normalized.as_str() {
+        // TLS 1.3
+        "TLS_AES_128_GCM_SHA256" | "AES_128_GCM_SHA256" => Some(0x1301),
+        "TLS_AES_256_GCM_SHA384" | "AES_256_GCM_SHA384" => Some(0x1302),
+        "TLS_CHACHA20_POLY1305_SHA256" | "CHACHA20_POLY1305_SHA256" => Some(0x1303),
+
+        // TLS 1.0 - 1.2
+        "TLS_RSA_WITH_RC4_128_SHA" | "RSA_WITH_RC4_128_SHA" => Some(0x0005),
+        "TLS_RSA_WITH_3DES_EDE_CBC_SHA" | "RSA_WITH_3DES_EDE_CBC_SHA" => Some(0x000a),
+        "TLS_RSA_WITH_AES_128_CBC_SHA" | "RSA_WITH_AES_128_CBC_SHA" => Some(0x002f),
+        "TLS_RSA_WITH_AES_256_CBC_SHA" | "RSA_WITH_AES_256_CBC_SHA" => Some(0x0035),
+        "TLS_RSA_WITH_AES_128_CBC_SHA256" | "RSA_WITH_AES_128_CBC_SHA256" => Some(0x003c),
+        "TLS_RSA_WITH_AES_128_GCM_SHA256" | "RSA_WITH_AES_128_GCM_SHA256" => Some(0x009c),
+        "TLS_RSA_WITH_AES_256_GCM_SHA384" | "RSA_WITH_AES_256_GCM_SHA384" => Some(0x009d),
+        "TLS_ECDHE_ECDSA_WITH_RC4_128_SHA" | "ECDHE_ECDSA_WITH_RC4_128_SHA" => Some(0xc007),
+        "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA" | "ECDHE_ECDSA_WITH_AES_128_CBC_SHA" => Some(0xc009),
+        "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA" | "ECDHE_ECDSA_WITH_AES_256_CBC_SHA" => Some(0xc00a),
+        "TLS_ECDHE_RSA_WITH_RC4_128_SHA" | "ECDHE_RSA_WITH_RC4_128_SHA" => Some(0xc011),
+        "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA" | "ECDHE_RSA_WITH_3DES_EDE_CBC_SHA" => Some(0xc012),
+        "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA" | "ECDHE_RSA_WITH_AES_128_CBC_SHA" => Some(0xc013),
+        "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA" | "ECDHE_RSA_WITH_AES_256_CBC_SHA" => Some(0xc014),
+        "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256" | "ECDHE_ECDSA_WITH_AES_128_CBC_SHA256" => {
+            Some(0xc023)
+        }
+        "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256" | "ECDHE_RSA_WITH_AES_128_CBC_SHA256" => {
+            Some(0xc027)
+        }
+        "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256" | "ECDHE_RSA_WITH_AES_128_GCM_SHA256" => {
+            Some(0xc02f)
+        }
+        "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256" | "ECDHE_ECDSA_WITH_AES_128_GCM_SHA256" => {
+            Some(0xc02b)
+        }
+        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384" | "ECDHE_RSA_WITH_AES_256_GCM_SHA384" => {
+            Some(0xc030)
+        }
+        "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384" | "ECDHE_ECDSA_WITH_AES_256_GCM_SHA384" => {
+            Some(0xc02c)
+        }
+        "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+        | "ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256" => Some(0xcca8),
+        "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"
+        | "ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256" => Some(0xcca9),
+        _ => None,
+    }
+}
+
+fn apply_cipher_suites_override(
+    provider: &mut crypto::CryptoProvider,
+    configured_suites: &[String],
+) -> Result<Option<Vec<u16>>, TransportError> {
+    if configured_suites.is_empty() {
+        return Ok(None);
+    }
+    let custom_ids: Vec<u16> = configured_suites
+        .iter()
+        .filter_map(|s| parse_cipher_suite_id(s))
+        .collect();
+    if custom_ids.is_empty() {
+        return Err(TransportError::TlsConfig(format!(
+            "none of the configured cipherSuites are recognized: {:?}",
+            configured_suites
+        )));
+    }
+
+    let mut filtered = Vec::new();
+    for &id in &custom_ids {
+        if let Some(s) = provider
+            .cipher_suites
+            .iter()
+            .find(|s| u16::from(s.suite()) == id)
+        {
+            if !filtered
+                .iter()
+                .any(|existing: &rustls::SupportedCipherSuite| existing.suite() == s.suite())
+            {
+                filtered.push(*s);
+            }
+        }
+    }
+
+    if filtered.is_empty() {
+        return Err(TransportError::TlsConfig(format!(
+            "none of the configured cipherSuites are supported by TLS crypto provider: {:?}",
+            configured_suites
+        )));
+    }
+
+    provider.cipher_suites = filtered;
+    Ok(Some(custom_ids))
+}
+
 /// Refuses a fingerprint whose ClientHello no handshake of ours could finish.
 ///
 /// Runtime shaping filters the profile's list to suites implemented by the
@@ -1037,16 +1182,41 @@ fn reject_unnegotiable_fingerprint(
 /// branch on *ring* is what makes "no shaping" reproduce the pre-shaping
 /// ClientHello exactly.
 fn unshaped_client_config(
+    provider: Arc<crypto::CryptoProvider>,
     allow_insecure: bool,
     pinned_peer_cert_sha256: &[[u8; 32]],
     verify_peer_cert_by_name: &[String],
 ) -> Result<rustls::ClientConfig, TransportError> {
+    // A `cipherSuites` list holding only TLS 1.3 suites (or only TLS 1.2)
+    // must not offer the other version: rustls refuses a config whose
+    // versions have no suites, and Xray-core's filtered `tls.Config`
+    // negotiates only what the list allows.
+    let mut versions = Vec::new();
+    if provider
+        .cipher_suites
+        .iter()
+        .any(|cs| cs.version().version == rustls::ProtocolVersion::TLSv1_3)
+    {
+        versions.push(&rustls::version::TLS13);
+    }
+    if provider
+        .cipher_suites
+        .iter()
+        .any(|cs| cs.version().version == rustls::ProtocolVersion::TLSv1_2)
+    {
+        versions.push(&rustls::version::TLS12);
+    }
+    if versions.is_empty() {
+        return Err(TransportError::TlsConfig(
+            "no protocol versions supported by the configured cipher suites".to_owned(),
+        ));
+    }
     client_config_with_provider(
-        Arc::new(rustls::crypto::ring::default_provider()),
+        provider,
         allow_insecure,
         pinned_peer_cert_sha256,
         verify_peer_cert_by_name,
-        rustls::DEFAULT_VERSIONS,
+        &versions,
     )
 }
 
@@ -1269,6 +1439,7 @@ mod http3_tests {
 
     fn input(allow_insecure: bool, alpn: &[&str], fingerprint: Option<&str>) -> TlsClientConfig {
         TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1276,6 +1447,29 @@ mod http3_tests {
             alpn: alpn.iter().map(|value| (*value).to_owned()).collect(),
             fingerprint: fingerprint.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn unshaped_cipher_suites_filter_the_client_hello_offer() {
+        // `cipherSuites` on the `unsafe` handshake offers only the
+        // configured suites, as Xray-core's stock tls.Client does.
+        let mut config = input(false, &[], Some("unsafe"));
+        config.cipher_suites = vec!["TLS_CHACHA20_POLY1305_SHA256".to_owned()];
+        let hello = plain_tls_client_hello_bytes(&config).expect("unshaped hello");
+        // ClientHello cipher_suites vector: record(5) + handshake(4) +
+        // version(2) + random(32), then the legacy session id, then a u16
+        // length and the suites.
+        let suites_at = 43 + 1 + hello[43] as usize;
+        let suites_len = u16::from_be_bytes([hello[suites_at], hello[suites_at + 1]]) as usize;
+        let suites: Vec<u16> = hello[suites_at + 2..suites_at + 2 + suites_len]
+            .chunks_exact(2)
+            .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+            .collect();
+        assert_eq!(suites, [0x1303]);
+
+        // An unrecognized list fails instead of widening the offer.
+        config.cipher_suites = vec!["TLS_NOT_A_SUITE".to_owned()];
+        assert!(plain_tls_client_hello_bytes(&config).is_err());
     }
 
     #[test]
@@ -1374,7 +1568,13 @@ mod http3_tests {
 
     #[test]
     fn pinned_http3_tls_is_cloned_sanitized_and_requires_tls13() {
-        let mut pinned = unshaped_client_config(false, &[], &[]).expect("pinned TLS config");
+        let mut pinned = unshaped_client_config(
+            Arc::new(rustls::crypto::ring::default_provider()),
+            false,
+            &[],
+            &[],
+        )
+        .expect("pinned TLS config");
         pinned.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         let pinned = Arc::new(pinned);
         let connector = TlsConnector::with_pinned_client_config(Arc::clone(&pinned));

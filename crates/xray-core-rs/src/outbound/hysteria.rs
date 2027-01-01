@@ -227,6 +227,7 @@ impl HysteriaOutbound {
                     RoutingNetwork::Udp,
                 ),
                 tls: TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name,
                     allow_insecure: false,
                     pinned_peer_cert_sha256: tls.pinned_peer_cert_sha256.clone(),

@@ -307,6 +307,7 @@ impl ClientHelloCustomizer for RustlsRealityClientHelloCustomizer {
             context,
             &HelloDraws::draw(self.profile)?,
             None,
+            None,
         )?;
 
         if let Some(capture) = &self.capture {

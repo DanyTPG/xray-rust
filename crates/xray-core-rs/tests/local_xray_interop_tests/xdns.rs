@@ -201,6 +201,7 @@ async fn xdns_carries_xhttp_h3() {
     let mut config = rust_xhttp_core_config(
         xray.addr,
         StreamSecurity::Tls(TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some(TLS_SERVER_NAME.to_owned()),
             fingerprint: Some("chrome".to_owned()),
             allow_insecure: true,

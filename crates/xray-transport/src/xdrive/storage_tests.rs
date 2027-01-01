@@ -132,6 +132,7 @@ async fn serve(answer: impl Fn(&Seen, usize) -> Answer + Send + Sync + 'static) 
 
 fn http() -> HttpShared {
     let tls = TlsClientConfig {
+        cipher_suites: Vec::new(),
         server_name: String::new(),
         allow_insecure: false,
         pinned_peer_cert_sha256: Vec::new(),
@@ -172,6 +173,7 @@ fn storage_configs_keep_drive_secrets_out_of_debug() {
             .to_vec(),
         http: super::XdriveHttpConfig {
             tls: TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: String::new(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: Vec::new(),

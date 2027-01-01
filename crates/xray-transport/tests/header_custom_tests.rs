@@ -101,6 +101,7 @@ async fn other_bytes_from_the_server_fail_the_dial() {
 async fn tls_and_reality_start_after_the_handshake() {
     let connectors = [
         ConnectorConfig::Tls(TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".into(),
             allow_insecure: false,
             pinned_peer_cert_sha256: vec![],

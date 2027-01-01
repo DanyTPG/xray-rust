@@ -2723,6 +2723,7 @@ async fn cancelled_h3_setup_releases_the_network_follower() {
                 let config = MasqueH3Config {
                     remote_addr,
                     tls: TlsClientConfig {
+                        cipher_suites: Vec::new(),
                         server_name: "localhost".to_owned(),
                         allow_insecure: false,
                         pinned_peer_cert_sha256: vec![],
@@ -2922,6 +2923,7 @@ impl SlotFlows {
         let addresses = addresses.to_vec();
         tokio::spawn(async move {
             let connector = ConnectorConfig::Tls(TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "localhost".to_owned(),
                 allow_insecure: false,
                 pinned_peer_cert_sha256: Vec::new(),
@@ -3208,6 +3210,7 @@ async fn preprotected_tls_connector_protects_every_production_h3_candidate() {
         TlsConnector::with_pinned_client_config(client_tls).with_socket_protector(protector_dyn),
     );
     let connector = ConnectorConfig::Tls(TlsClientConfig {
+        cipher_suites: Vec::new(),
         server_name: "localhost".to_owned(),
         allow_insecure: false,
         pinned_peer_cert_sha256: Vec::new(),

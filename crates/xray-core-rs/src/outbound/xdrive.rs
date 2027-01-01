@@ -102,6 +102,7 @@ pub(super) fn http_config(
                 h3 = Some(h3_quic(settings, stream)?);
             }
             TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: tls.server_name.clone().unwrap_or_default(),
                 allow_insecure: tls.allow_insecure,
                 pinned_peer_cert_sha256: tls.pinned_peer_cert_sha256.clone(),
@@ -112,6 +113,7 @@ pub(super) fn http_config(
         }
         // The parser refuses REALITY under XDRIVE, as Xray-core does.
         StreamSecurity::None | StreamSecurity::Reality(_) => TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: String::new(),
             allow_insecure: false,
             pinned_peer_cert_sha256: Vec::new(),
@@ -297,6 +299,7 @@ mod tests {
         assert_eq!(plain.keep_alive, None);
         assert_eq!(plain.xmux.h_max_reusable_secs.from, 1800);
         let tls = StreamSecurity::Tls(xray_config::TlsSettings {
+            cipher_suites: Vec::new(),
             server_name: Some("storage.example".to_owned()),
             fingerprint: Some("firefox".to_owned()),
             pinned_peer_cert_sha256: vec![[7; 32]],
@@ -319,6 +322,7 @@ mod tests {
         template.template = Some(zeroize::Zeroizing::new("{}".to_owned()));
         let tls = |alpn: &[&str]| {
             StreamSecurity::Tls(xray_config::TlsSettings {
+                cipher_suites: Vec::new(),
                 server_name: None,
                 fingerprint: Some("chrome".to_owned()),
                 pinned_peer_cert_sha256: Vec::new(),

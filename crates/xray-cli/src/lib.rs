@@ -1,4 +1,5 @@
 mod config;
+pub mod redir;
 
 pub use config::ConfigCommand;
 
@@ -7,6 +8,7 @@ use std::{
     future::Future,
     net::SocketAddr,
     path::{Path, PathBuf},
+    sync::Arc,
     task::Poll,
 };
 
@@ -344,6 +346,19 @@ where
     #[cfg(unix)]
     let _ = raise_nofile_limit();
     let configured_inbounds = config.inbounds.clone();
+    // Split-DNS domestic matchers: domains the routing rules send to the
+    // "direct" outbound resolve via the domestic resolver; everything else
+    // goes over SOCKS to the remote resolver. Upstream wraps a rule's
+    // domain matchers in Option (None = rule sets no domain condition).
+    let mut direct_matchers = Vec::new();
+    for rule in &config.routing.rules {
+        if rule.target.tag() == "direct" {
+            if let Some(matchers) = &rule.domain_matchers {
+                direct_matchers.push(matchers.clone());
+            }
+        }
+    }
+    let direct_matchers = Arc::new(direct_matchers);
     let tun_fd_config = parse_tun_fd_env()?;
     let tun_runtime_options = parse_tun_runtime_options_env()?;
     let mut core = Core::with_tun_runtime_options(config, tun_runtime_options)?;
@@ -375,6 +390,58 @@ where
     if !bound.is_empty() {
         eprintln!("{}", format_bound_inbounds(&bound));
     }
+
+    // Transparent redirect + split-DNS forwarders (ported from Dany's
+    // fork). Both are env-gated and forward into the SOCKS inbound, so
+    // routing/policy apply exactly as for SOCKS clients. The redir
+    // listener recovers the original destination via SO_ORIGINAL_DST
+    // (Linux); the DNS forwarder splits domestic vs remote by the
+    // direct-routing domain matchers collected above.
+    let socks_addr = bound
+        .iter()
+        .find(|(tag, _)| tag.as_deref() == Some("socks-in"))
+        .or_else(|| bound.first())
+        .map(|(_, addr)| *addr);
+
+    let redir_port = env::var("XRAY_REDIR_PORT")
+        .or_else(|_| env::var("xray.redir.port"))
+        .ok()
+        .and_then(|p| p.parse::<u16>().ok());
+
+    let dns_port = env::var("XRAY_DNS_PORT")
+        .or_else(|_| env::var("xray.dns.port"))
+        .ok()
+        .and_then(|p| p.parse::<u16>().ok());
+
+    if let (Some(port), Some(socks)) = (redir_port, socks_addr) {
+        tokio::spawn(async move {
+            if let Err(e) = redir::start_redir_loop(port, socks).await {
+                eprintln!("transparent redirect error: {e}");
+            }
+        });
+    }
+
+    if let (Some(port), Some(socks)) = (dns_port, socks_addr) {
+        let domestic_dns = env::var("XRAY_DOMESTIC_DNS")
+            .ok()
+            .and_then(|s| parse_dns_endpoint(&s))
+            .unwrap_or_else(|| SocketAddr::from(([192, 168, 100, 1], 53)));
+
+        let remote_dns = env::var("XRAY_REMOTE_DNS")
+            .ok()
+            .and_then(|s| parse_dns_endpoint(&s))
+            .unwrap_or_else(|| SocketAddr::from(([8, 8, 8, 8], 53)));
+
+        tokio::spawn(async move {
+            if let Err(e) =
+                redir::start_dns_forwarder(port, socks, direct_matchers, domestic_dns, remote_dns)
+                    .await
+            {
+                eprintln!("clean dns forwarder error: {e}");
+            }
+        });
+    }
+
     if !stop_requested {
         shutdown.await;
     }
@@ -384,6 +451,17 @@ where
     core.stop().await?;
 
     Ok(())
+}
+
+fn parse_dns_endpoint(s: &str) -> Option<SocketAddr> {
+    let s = s.trim();
+    if let Ok(addr) = s.parse::<SocketAddr>() {
+        return Some(addr);
+    }
+    if let Ok(ip) = s.parse::<std::net::IpAddr>() {
+        return Some(SocketAddr::new(ip, 53));
+    }
+    None
 }
 
 pub async fn run_cli_with_shutdown<I, S, F>(args: I, shutdown: F) -> Result<(), CliError>

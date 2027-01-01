@@ -3140,6 +3140,7 @@ fn accepts_every_xray_core_sockopt_field() {
             interface: "eth0".to_owned(),
             tcp_mptcp: true,
             penetrate: true,
+            dial_mode: None,
             custom: vec![
                 xray_config::CustomSocketOption {
                     system: "linux".to_owned(),

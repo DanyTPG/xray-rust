@@ -307,6 +307,7 @@ pub(crate) fn apply_utls_profile(
     context: ClientHelloContext<'_>,
     draws: &HelloDraws,
     alpn_override: Option<&[Vec<u8>]>,
+    embed_decoy: Option<(u16, &[u8])>,
 ) -> Result<ClientHelloPlan, RustlsError> {
     let supported_versions = supported_versions(profile)?;
     let cipher_suites = advertised_cipher_suites(profile, context, supported_versions.as_slice())?;
@@ -336,10 +337,10 @@ pub(crate) fn apply_utls_profile(
     }
 
     let edits = AlpnOverrideEdits::new(profile, alpn_override);
-    let extensions = planned_extensions(profile, draws, edits);
+    let extensions = planned_extensions(profile, draws, edits, embed_decoy.map(|(t, _)| t));
     let forced_extensions = forced_extensions(profile);
     let extension_plan = extension_plan(profile, edits)?;
-    let (exact_extensions, raw_extensions) = extension_payloads(profile, draws, edits)?;
+    let (exact_extensions, raw_extensions) = extension_payloads(profile, draws, edits, embed_decoy)?;
 
     plan = plan
         .with_forced_extensions(forced_extensions)
@@ -429,11 +430,18 @@ fn planned_extensions(
     profile: &UtlsClientHelloProfile,
     draws: &HelloDraws,
     edits: AlpnOverrideEdits,
+    embed_extension: Option<u16>,
 ) -> Vec<u16> {
     let mut extensions = draws.extension_types(profile);
     extensions.retain(|extension_type| !edits.drops(*extension_type));
     if edits.appends_alpn {
         extensions.push(EXT_ALPN);
+    }
+    if let Some(extension_type) = embed_extension {
+        // Decoy222 embed: the decoy ClientHello rides as an unknown
+        // extension at the end, before a pre_shared_key, which must stay
+        // last (Patterniha's EmbedDecoy). No profile carries PSK here.
+        extensions.push(extension_type);
     }
     if !extensions.contains(&EXT_COOKIE) {
         let place = draws.cookie_place(extensions.len());
@@ -777,6 +785,7 @@ fn extension_payloads(
     profile: &UtlsClientHelloProfile,
     draws: &HelloDraws,
     edits: AlpnOverrideEdits,
+    embed_decoy: Option<(u16, &[u8])>,
 ) -> Result<
     (
         Option<ClientHelloExactExtensions>,
@@ -872,6 +881,12 @@ fn extension_payloads(
         )?;
     }
 
+    if let Some((extension_type, decoy)) = embed_decoy {
+        raw_extensions.push(ClientHelloRawExtension::new(
+            extension_type,
+            decoy.to_vec(),
+        )?);
+    }
     let exact_extensions = if exact_extensions.is_empty() {
         None
     } else {
@@ -1566,6 +1581,7 @@ mod tests {
     /// extension is `ech` long: hellos are made until one draws it.
     fn hello_with_ech(fingerprint: &str, websocket_alpn: bool, ech: Option<usize>) -> Vec<u8> {
         let config = crate::TlsClientConfig {
+            cipher_suites: Vec::new(),
             server_name: "example.com".to_owned(),
             allow_insecure: true,
             pinned_peer_cert_sha256: Vec::new(),
@@ -1649,6 +1665,7 @@ mod tests {
                 continue;
             };
             let config = crate::TlsClientConfig {
+                cipher_suites: Vec::new(),
                 server_name: "example.com".to_owned(),
                 allow_insecure: true,
                 pinned_peer_cert_sha256: Vec::new(),
@@ -1697,6 +1714,7 @@ mod tests {
                 context,
                 &HelloDraws::zero(unnegotiable),
                 None,
+                None,
             )
             .unwrap_err()
         });
@@ -1709,6 +1727,7 @@ mod tests {
                 chrome,
                 context,
                 &HelloDraws::zero(chrome),
+                None,
                 None,
             )
             .unwrap()
@@ -1732,7 +1751,7 @@ mod tests {
             let draws = HelloDraws::draw(profile).unwrap();
             let sends = |alpn_override: Option<&[Vec<u8>]>| {
                 let edits = AlpnOverrideEdits::new(profile, alpn_override);
-                planned_extensions(profile, &draws, edits).contains(&extension_type)
+                planned_extensions(profile, &draws, edits, None).contains(&extension_type)
             };
             assert!(sends(None), "{name}: the profile's own ALPN");
             assert!(sends(Some(&h2)), "{name}: gRPC's h2");
@@ -1742,6 +1761,7 @@ mod tests {
             // On the wire, not only in the plan.
             let wire = |websocket_alpn: bool| {
                 let config = crate::TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name: "example.com".to_owned(),
                     allow_insecure: true,
                     pinned_peer_cert_sha256: Vec::new(),
@@ -1882,6 +1902,7 @@ mod tests {
                 .flat_map(|server_name| [(server_name, None), (server_name, Some("http/1.1"))])
             {
                 let config = crate::TlsClientConfig {
+                    cipher_suites: Vec::new(),
                     server_name: server_name.clone(),
                     allow_insecure: true,
                     pinned_peer_cert_sha256: Vec::new(),

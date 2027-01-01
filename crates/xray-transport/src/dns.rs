@@ -3126,6 +3126,7 @@ fn dns_tls_client_config(server: &NameServer) -> TlsClientConfig {
         NameServer::Domain { domain, .. } => domain.clone(),
     };
     TlsClientConfig {
+        cipher_suites: Vec::new(),
         server_name,
         allow_insecure: false,
         pinned_peer_cert_sha256: Vec::new(),
