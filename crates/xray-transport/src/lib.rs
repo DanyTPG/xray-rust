@@ -20,6 +20,7 @@ mod chrome_parrot;
 mod connected_quic;
 
 mod dialer;
+pub mod dialmode;
 mod fragment;
 pub use fragment::{FragmentPackets, TcpFragmentConfig};
 mod dns;

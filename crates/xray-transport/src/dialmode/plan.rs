@@ -277,7 +277,7 @@ pub(crate) fn split_name(hello: &[u8]) -> Option<Vec<u8>> {
 fn frame(data: &[u8], start: usize, end: usize, n: usize) -> Option<Vec<u8>> {
     let name = (start + end) / 2;
     let rec_end = tls_record_end(data)?;
-    let mut early = n.saturating_sub(rec_end).saturating_add(TLS_RECORD_HEADER) / TLS_RECORD_HEADER;
+    let mut early = ((n as isize - rec_end as isize + TLS_RECORD_HEADER as isize).max(0) as usize) / TLS_RECORD_HEADER;
     if n < FIRST_CUT {
         return tls_record_split(data, &[name]);
     }
@@ -782,6 +782,10 @@ mod tests {
         // Tiny decoy: only the name cut.
         let framed = frame(&hello, start, end, 5).expect("frame small");
         assert_eq!(framed.len(), hello.len() + TLS_RECORD_HEADER);
+        // A 16-byte hex decoy against a long hello: no early cuts, the
+        // last cut is at 16 and the name cut follows it.
+        let framed = frame(&hello, start, end, 16).expect("frame hex16");
+        assert_eq!(framed[16], TLS_HANDSHAKE_RECORD);
     }
 
     #[test]
