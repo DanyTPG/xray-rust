@@ -50,7 +50,7 @@ use xray_routing::{
 
 use crate::model::build_domain_matcher_set;
 use crate::{
-    geodata::{default_geodata_dirs, GeodataLoader},
+    geodata::{asset_geodata_dir, default_geodata_dirs, GeodataLoader},
     AddressPortStrategy, CoreConfig, CustomSocketOption, Diagnostic, DnsConfig, DnsFakeIpConfig,
     DnsFakeServerConfig, DnsFakeSplitConfig, DnsHostTarget, DnsIpFilter, DnsNameServerConfig,
     DnsOutboundRule, DnsOutboundRuleAction, DnsOutboundSettings, DnsQTypeRange, DnsQueryStrategy,
@@ -326,7 +326,19 @@ fn configured_geodata_dirs<P: AsRef<Path>>(dirs: &[P]) -> Vec<PathBuf> {
 }
 
 fn geodata_dirs_with_defaults<P: AsRef<Path>>(dirs: &[P]) -> Vec<PathBuf> {
-    let mut search_dirs = configured_geodata_dirs(dirs);
+    // XRAY_LOCATION_ASSET is the operator's explicit asset location (Go
+    // Xray semantics), so it is searched before the config directory and
+    // the ambient defaults. The exclusive variant above stays exclusive
+    // for reproducible validation.
+    let mut search_dirs = Vec::new();
+    if let Some(asset_dir) = asset_geodata_dir() {
+        search_dirs.push(asset_dir);
+    }
+    for dir in configured_geodata_dirs(dirs) {
+        if !search_dirs.iter().any(|existing| existing == &dir) {
+            search_dirs.push(dir);
+        }
+    }
 
     for dir in default_geodata_dirs() {
         if !search_dirs.iter().any(|existing| existing == &dir) {

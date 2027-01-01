@@ -365,6 +365,7 @@ impl GeodataLoader {
         }
 
         let mut searched = Vec::new();
+        let mut saw_symlink = false;
         for dir in &self.search_dirs {
             let candidate = dir.join(requested);
             searched.push(candidate.clone());
@@ -382,11 +383,14 @@ impl GeodataLoader {
                 #[cfg(unix)]
                 Err(error) if matches!(error.raw_os_error(), Some(code) if code == libc::ELOOP || code == libc::ENOTDIR) =>
                 {
-                    return Err(GeodataError::InvalidPath {
-                        file_name: file_name.to_owned(),
-                        message: "symbolic links and non-directory path components are not allowed"
-                            .to_owned(),
-                    });
+                    // A symlinked entry in one search directory must not
+                    // shadow a real file in a later one (e.g. the config
+                    // directory holding symlinks while XRAY_LOCATION_ASSET
+                    // points at the real assets). The symlink itself is
+                    // still never followed; it only fails the lookup when
+                    // no directory yields a real file.
+                    saw_symlink = true;
+                    continue;
                 }
                 Err(source) => {
                     return Err(GeodataError::Read {
@@ -395,6 +399,14 @@ impl GeodataLoader {
                     });
                 }
             }
+        }
+
+        if saw_symlink {
+            return Err(GeodataError::InvalidPath {
+                file_name: file_name.to_owned(),
+                message: "symbolic links and non-directory path components are not allowed"
+                    .to_owned(),
+            });
         }
 
         Err(GeodataError::FileNotFound {
@@ -469,10 +481,30 @@ fn open_file_beneath(root: &Path, requested: &Path) -> io::Result<File> {
     File::open(resolved)
 }
 
+/// Go Xray's asset directory override: when the operator sets
+/// XRAY_LOCATION_ASSET, geodata files are looked up there. It is
+/// operator-controlled, unlike paths named by the configuration, so it is
+/// searched ahead of configured and ambient directories alike. An empty
+/// value is ignored.
+pub(crate) fn asset_geodata_dir() -> Option<PathBuf> {
+    std::env::var_os("XRAY_LOCATION_ASSET")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
 pub(crate) fn default_geodata_dirs() -> Vec<PathBuf> {
+    default_geodata_dirs_with_asset(asset_geodata_dir())
+}
+
+fn default_geodata_dirs_with_asset(asset_dir: Option<PathBuf>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
+    if let Some(asset_dir) = asset_dir {
+        dirs.push(asset_dir);
+    }
     if let Ok(cwd) = std::env::current_dir() {
-        dirs.push(cwd);
+        if !dirs.iter().any(|dir| dir == &cwd) {
+            dirs.push(cwd);
+        }
     }
     if let Ok(executable) = std::env::current_exe() {
         if let Some(executable_dir) = executable.parent() {
@@ -1527,6 +1559,50 @@ mod tests {
         assert!(super::default_geodata_dirs()
             .iter()
             .any(|dir| dir == &executable_dir));
+    }
+
+    #[test]
+    fn asset_geodata_dir_is_searched_first() {
+        // XRAY_LOCATION_ASSET (passed in here to avoid mutating the
+        // process environment from a parallel test) leads the defaults.
+        let asset_dir = PathBuf::from("/usr/share/xray");
+        let dirs = super::default_geodata_dirs_with_asset(Some(asset_dir.clone()));
+        assert_eq!(dirs.first(), Some(&asset_dir));
+
+        // And a loader over those dirs resolves files from it.
+        let root = unique_temp_dir("asset-dir");
+        fs::write(root.join("geosite.dat"), [0_u8]).unwrap();
+        let loader = GeodataLoader::from_dirs(super::default_geodata_dirs_with_asset(Some(
+            root.clone(),
+        )));
+        let (_file, path) = loader.open_file("geosite.dat").unwrap();
+        assert_eq!(path, root.join("geosite.dat"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn geodata_loader_falls_through_symlink_to_later_dir() {
+        use std::os::unix::fs::symlink;
+
+        // The router layout: symlinks in the config directory, real files
+        // in the asset directory searched after it.
+        let root = unique_temp_dir("symlink-fallthrough");
+        let config_dir = root.join("config");
+        let asset_dir = root.join("assets");
+        fs::create_dir(&config_dir).unwrap();
+        fs::create_dir(&asset_dir).unwrap();
+        fs::write(asset_dir.join("geosite.dat"), [0_u8]).unwrap();
+        symlink(
+            asset_dir.join("geosite.dat"),
+            config_dir.join("geosite.dat"),
+        )
+        .unwrap();
+
+        let loader = GeodataLoader::from_dirs(vec![config_dir, asset_dir.clone()]);
+        let (_file, path) = loader.open_file("geosite.dat").unwrap();
+        assert_eq!(path, asset_dir.join("geosite.dat"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
