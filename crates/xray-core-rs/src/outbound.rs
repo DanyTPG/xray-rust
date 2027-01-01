@@ -7918,6 +7918,7 @@ mod tests {
                 },
                 encryption: None,
                 carrier: StreamCarrier {
+                    dial_mode: None,
                     domain_strategy: Default::default(),
                     fragment: None,
                     folded_fragment_rules: None,
@@ -11750,6 +11751,7 @@ mod tests {
                 },
                 encryption: None,
                 carrier: StreamCarrier {
+                    dial_mode: None,
                     domain_strategy: Default::default(),
                     fragment: None,
                     folded_fragment_rules: None,
@@ -11798,6 +11800,7 @@ mod tests {
                 },
                 encryption: None,
                 carrier: StreamCarrier {
+                    dial_mode: None,
                     domain_strategy: Default::default(),
                     fragment: None,
                     folded_fragment_rules: None,
@@ -11864,6 +11867,7 @@ mod tests {
                 },
                 encryption: None,
                 carrier: StreamCarrier {
+                    dial_mode: None,
                     domain_strategy: Default::default(),
                     fragment: None,
                     folded_fragment_rules: None,
@@ -11955,6 +11959,7 @@ mod tests {
                 },
                 encryption: None,
                 carrier: StreamCarrier {
+                    dial_mode: None,
                     domain_strategy: Default::default(),
                     fragment: None,
                     folded_fragment_rules: None,
@@ -12041,6 +12046,7 @@ mod tests {
                 },
                 encryption: None,
                 carrier: StreamCarrier {
+                    dial_mode: None,
                     domain_strategy: Default::default(),
                     fragment: None,
                     folded_fragment_rules: None,
@@ -12114,6 +12120,7 @@ mod tests {
                 },
                 encryption: None,
                 carrier: StreamCarrier {
+                    dial_mode: None,
                     domain_strategy: Default::default(),
                     fragment: None,
                     folded_fragment_rules: None,
@@ -12210,6 +12217,7 @@ mod tests {
                 },
                 encryption: None,
                 carrier: StreamCarrier {
+                    dial_mode: None,
                     domain_strategy: Default::default(),
                     fragment: None,
                     folded_fragment_rules: None,
